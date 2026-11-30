@@ -7,8 +7,9 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Protocol, TypeVar
+from urllib.parse import urlparse
 
 from neo4j.exceptions import DriverError, Neo4jError
 
@@ -95,6 +96,11 @@ def _repo_name(path: Path | None) -> str | None:
     return path.expanduser().resolve().name if path is not None else None
 
 
+def _name_from_url(url: str) -> str | None:
+    name = PurePosixPath(urlparse(url).path.rstrip("/")).name
+    return name.removesuffix(".git") or None
+
+
 class Neo4jServices:
     """Production services"""
 
@@ -138,6 +144,11 @@ class Neo4jServices:
             raise ScanError("REPO_PATH (or REPO_URL) is not configured on the server")
         return self._settings.repo_path
 
+    def repo_name(self) -> str | None:
+        if self._checkout is not None:
+            return _name_from_url(self._checkout.url) or _repo_name(self._checkout.dest)
+        return _repo_name(self._settings.repo_path)
+
     def _sync_checkout(self) -> None:
         if self._checkout is None:
             return
@@ -180,9 +191,7 @@ class Neo4jServices:
         last = self._gate.last
         common = {
             "store": "neo4j",
-            "repo": _repo_name(
-                self._checkout.dest if self._checkout else self._settings.repo_path
-            ),
+            "repo": self.repo_name(),
             "scanning": self._gate.busy,
             "last_scan": last[0] if last else None,
             "last_scan_at": last[1] if last else None,
@@ -213,6 +222,9 @@ class InMemoryServices:
         self._exclude = exclude
         self._gate = ScanGate()
         self._incremental: IncrementalScanner | None = None
+
+    def repo_name(self) -> str | None:
+        return _repo_name(self._repo_path)
 
     def graph(self) -> GraphAccess:
         if self._gate.busy:
@@ -253,7 +265,7 @@ class InMemoryServices:
             store="memory",
             store_ok=True,
             store_error=None,
-            repo=_repo_name(self._repo_path),
+            repo=self.repo_name(),
             scanning=self._gate.busy,
             nodes=dict(Counter(n.type.value for n in self._graph.nodes.values())),
             edges=dict(Counter(e.type.value for e in self._graph.edges)),
