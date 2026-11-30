@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,8 @@ def store():
         s = GraphStore.from_settings()
         s.verify()
     except (ValidationError, DriverError, Neo4jError, OSError) as exc:
-        pytest.skip(f"Neo4j not reachable: {exc}")
+        if os.environ.get("RIPPLE_REQUIRED_NEO4J"):
+            pytest.skip(f"Neo4j not reachable: {exc}")
     s.ensure_schema()
     s.clear()
     yield s
