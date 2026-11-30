@@ -363,3 +363,20 @@ def test_a_failed_checkout_is_a_scan_error_without_details(tmp_path):
         services.scan()
     assert "s3cret" not in str(exc.value) and str(tmp_path) not in str(exc.value)
     assert services.status().scanning is False
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://github.com/OWNER/ripple-mcp.git", "ripple-mcp"),
+        ("https://github.com/OWNER/ripple-mcp", "ripple-mcp"),
+        ("https://github.com/OWNER/ripple-mcp/", "ripple-mcp"),
+        ("https://user:s3cret@host/o/r.git", "r"),
+    ],
+)
+def test_a_remote_repo_is_named_after_its_url_not_the_checkout_dir(
+    tmp_path, url, expected
+):
+    services, _, _ = make(repo_url=url, repo_checkout_dir=tmp_path / "repo")
+    assert services.repo_name() == expected
+    assert services.status().repo == expected
