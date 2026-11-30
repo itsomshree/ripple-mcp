@@ -38,9 +38,11 @@ class StatusResult(ToolResult):
     last_scan_at: str | None = None
 
 
-def public_summary(summary: _S) -> _S:
+def public_summary(summary: _S, name: str | None = None) -> _S:
     """The summary as a client may see it: the repo's name, not the server path"""
-    return summary.model_copy(update={"repo_path": Path(summary.repo_path).name})
+    return summary.model_copy(
+        update={"repo_path": name or Path(summary.repo_path).name}
+    )
 
 
 def run_scan(services: Services) -> ScanToolResult:
@@ -52,7 +54,7 @@ def run_scan(services: Services) -> ScanToolResult:
             status=ToolStatus.SCAN_IN_PROGRESS,
             message="A scan is already running. Try again in a moment.",
         )
-    return ScanToolResult(summary=public_summary(summary))
+    return ScanToolResult(summary=public_summary(summary, services.repo_name()))
 
 
 def run_rescan(services: Services) -> RescanToolResult:
@@ -66,7 +68,7 @@ def run_rescan(services: Services) -> RescanToolResult:
         )
     unchanged = not any(summary.graph_delta.values())
     return RescanToolResult(
-        summary=public_summary(summary),
+        summary=public_summary(summary, services.repo_name()),
         message=(
             "No graph changes: the stored graph already matches the repository."
             if unchanged
@@ -89,7 +91,7 @@ def get_status(services: Services) -> StatusResult:
         graph_empty=empty,
         nodes=s.nodes,
         edges=s.edges,
-        last_scan=public_summary(s.last_scan) if s.last_scan else None,
+        last_scan=public_summary(s.last_scan, s.repo) if s.last_scan else None,
         last_scan_at=s.last_scan_at,
         message=(
             "The graph is empty. Call scan_repo to build it."
