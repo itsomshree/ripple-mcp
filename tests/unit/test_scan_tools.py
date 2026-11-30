@@ -114,3 +114,12 @@ def test_a_rescan_already_running_is_a_result_not_an_error():
 def test_rescan_errors_propagate_for_the_tool_layer_to_raise():
     with pytest.raises(ScanError):
         run_rescan(InMemoryServices())
+
+
+def test_scan_summary_uses_the_services_repo_name():
+    class Named(InMemoryServices):
+        def repo_name(self):
+            return "ripple-mcp"
+
+    r = run_scan(Named(repo_path=FIXTURE))
+    assert r.summary.repo_path == "ripple-mcp"
