@@ -33,6 +33,7 @@ jobs:
 
     env:
       NEO4J_PASSWORD: ci-password-123
+      RIPPLE_REQUIRED_NEO4J: "1"
 
     steps:
       - uses: actions/checkout@v4
