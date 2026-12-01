@@ -58,7 +58,7 @@ def test_scanning_the_fixture_matches_the_hand_wired_builder():
     expected = hand_wired_graph()
     assert scanned.nodes == expected.nodes
     assert scanned.edges == expected.edges
-    assert (len(scanned.nodes), len(scanned.edges)) == (48, 79)
+    assert (len(scanned.nodes), len(scanned.edges)) == (48, 81)
 
 
 def test_summary_counts_the_fixture():
@@ -80,6 +80,7 @@ def test_summary_counts_the_fixture():
         "MAPS_TO": 2,
         "QUERIES": 7,
         "TESTS": 5,
+        "INHERITS": 2,
     }
     assert s.parse_error_count == 0
     assert s.route_issues == {} and s.db_issues == {}
