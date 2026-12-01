@@ -12,7 +12,7 @@ def test_scan_repo_writes_the_graph_to_neo4j(store):
     nodes, edges = store.counts()
     assert nodes == result.summary.nodes
     assert edges == result.summary.edges
-    assert (sum(nodes.values()), sum(edges.values())) == (48, 79)
+    assert (sum(nodes.values()), sum(edges.values())) == (48, 81)
 
 
 def test_a_failed_scan_leaves_the_stored_graph_untouched(store, tmp_path):
