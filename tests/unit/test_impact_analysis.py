@@ -263,3 +263,9 @@ def test_depth_limited_on_a_chain():
     start = [v.node("m.py::A")]
     assert impact(v, start, max_hops=2).depth_limited is True
     assert impact(v, start, max_hops=3).depth_limited is False
+
+
+def test_base_class_reaches_its_models_and_their_users(view):
+    r = run(view, "app/models.py::Base")
+    assert hops(r.classes) == {"app/models.py::User": 1, "app/models.py::Order": 1}
+    assert hops(r.functions)[f"{U}.create"] == 2

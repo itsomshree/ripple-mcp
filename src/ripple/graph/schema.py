@@ -24,6 +24,7 @@ class EdgeType(StrEnum):
     IMPORTS = "IMPORTS"
     DEPENDS_ON = "DEPENDS_ON"
     MAPS_TO = "MAPS_TO"
+    INHERITS = "INHERITS"
 
 
 def file_id(path: str) -> str:

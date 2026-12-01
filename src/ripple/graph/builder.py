@@ -18,6 +18,7 @@ from ripple.graph.routes import resolve_routes
 from ripple.graph.schema import (
     APIEndpointNode,
     CallRef,
+    ClassNode,
     CoverageFacts,
     DBFacts,
     DbIssue,
@@ -287,4 +288,15 @@ class GraphBuilder:
             graph.add_edge(
                 Edge(type=EdgeType.TESTS, src=test_id, dst=target_id, via=via)
             )
+
+        # pass 9: INHERITS edges (subclass -> in-repo base class)
+        for path in paths:
+            for node in self._parsed[path].nodes:
+                if not isinstance(node, ClassNode):
+                    continue
+                for base_id in calls.base_classes(path, node.qualname):
+                    if base_id != node.id:  # `class Foo(Foo)` resolves to itself
+                        graph.add_edge(
+                            Edge(type=EdgeType.INHERITS, src=node.id, dst=base_id)
+                        )
         return graph

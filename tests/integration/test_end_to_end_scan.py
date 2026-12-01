@@ -83,6 +83,7 @@ def test_edge_counts_by_type(graph):
         EdgeType.MAPS_TO: 2,
         EdgeType.QUERIES: 7,
         EdgeType.TESTS: 5,
+        EdgeType.INHERITS: 2,
     }
 
 
