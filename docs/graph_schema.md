@@ -26,6 +26,7 @@ Line spans (`line_start`, `line_end`) start at the first decorator.
 | `HANDLES` | `APIEndpoint` → `Function` | Implemented |
 | `DEPENDS_ON` | `Function` → `Function` / `Class` | Implemented |
 | `MAPS_TO` | `Class` → `DBTable` | Implemented |
+| `INHERITS` | `Class` → `Class` | Implemented |
 | `QUERIES` | `Function` / `File` → `DBTable` | Implemented. Carries `access` |
 | `TESTS` | `Test` → `Function` / `Class` / `APIEndpoint` | Implemented. Carries `via` |
 
@@ -103,6 +104,25 @@ last segment of the call, resolve to the function itself, so the producer
 reaches the task. Other attributes (`.s()`, `.retry`) stay unresolved, and a
 function that is not decorated is not treated as a task. Detection is by
 decorator name only.
+
+### INHERITS
+
+`INHERITS` links a class to each of its in-repo base classes, in the direction
+of the `class` statement: `User → Base`. It is built by `GraphBuilder` as pass 9
+from the same base resolution the call resolver uses for method lookup
+(`CallResolver.base_classes`), so aliases, qualified names (`b.Base`) and
+`__init__` re-exports are followed, and a subscripted base (`Generic[T]`) is
+read as its head name.
+
+- Only in-repo bases make an edge. `BaseModel`, `DeclarativeBase` and other
+  external bases are ignored.
+- Edges are direct: `C(B)` and `B(A)` give `C → B` and `B → A`, never `C → A`.
+  Impact follows the chain.
+- Multiple inheritance gives one edge per resolvable base.
+- A class that resolves to itself (`from m import Foo; class Foo(Foo)`) gets no
+  edge. Cycles are tolerated.
+- Subclasses in test files get edges like any other; impact groups them with
+  tests.
 
 ### HANDLES and APIEndpoint
 
@@ -330,8 +350,8 @@ symbol, so by default that fringe stays out.
 ### How it spreads
 
 From the start nodes and seeds, the traversal follows reverse `CALLS`,
-`DEPENDS_ON`, `HANDLES` and `TESTS`. A changed function reaches its callers,
-the endpoints they handle, and the tests that hit or call any of them. It is a
+`DEPENDS_ON`, `HANDLES`, `TESTS` and `INHERITS`. A changed class reaches its
+subclasses at hop 1, and from there their instantiators, callers, endpoints and tests. It is a
 level-by-level BFS: each node is reported once, at its shortest distance, so
 cycles and diamonds are safe. Seeds join at their own hop, and a seed's edge
 wins a tie with a spread edge at the same hop.
@@ -364,9 +384,11 @@ Two flags say when the answer is partial:
 
 Impact is only as good as the edges. These changes are missed:
 
-- Inheritance. There is no edge for `class A(Base)`, so changing `Base` does
-  not reach subclasses or their callers. An `INHERITS` edge is the natural
-  addition.
+- Inheritance is followed one way: a change to a base reaches its subclasses,
+  but does not seed the subclasses' own methods or tables. Functions that only
+  query a subclass model's table, and callers of a method defined only on a
+  subclass, are not added unless something else reaches them. Overrides and
+  `super()` calls are not linked.
 - Type-annotation references (`def f(u: User)`).
 - Functions passed as callbacks, apart from FastAPI `Depends`.
 - Tests that reach code only through pytest fixtures.
@@ -602,10 +624,11 @@ considered (a file, table or test start with no affected endpoints), the
 factor is `n/a` and contributes 0.
 
 **Fan-in.** The changed surface is the start nodes, the symbols a start expands
-to (`DEFINED_IN` entries for a file or class) and affected tables. Fan-in counts
-function and class entries reached through `CALLS`, `DEPENDS_ON`, `QUERIES` or
-`MAPS_TO` whose parent is in that surface. For a function start this is its
-direct callers; for a file start, the callers of its symbols.
+to (`DEFINED_IN` entries for a file or class) and affected tables. Fan-in counts function
+and class entries reached through `CALLS`, `DEPENDS_ON`, `QUERIES`, `MAPS_TO` or `INHERITS` 
+whose parent is in that surface. For a function start this is its direct callers; 
+for a class start, also its direct subclasses (subclasses defined in test files are grouped with
+tests and not counted); for a file start, the callers of its symbols.
 
 ### Caveats
 
