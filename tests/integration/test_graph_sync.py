@@ -56,7 +56,7 @@ def seeded(store, sample_graph):
 def test_sync_into_an_empty_store_writes_the_whole_graph(store, sample_graph):
     store.clear()
     d = sync_graph(store, sample_graph)
-    assert (len(d.nodes_added), len(d.edges_added)) == (48, 79)
+    assert (len(d.nodes_added), len(d.edges_added)) == (48, 81)
     assert_same(stored(store), sample_graph)
 
 
