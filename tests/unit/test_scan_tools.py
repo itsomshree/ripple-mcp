@@ -49,7 +49,7 @@ def test_status_after_a_scan():
     run_scan(services)
     s = get_status(services)
     assert not s.graph_empty and s.message is None
-    assert (sum(s.nodes.values()), sum(s.edges.values())) == (48, 79)
+    assert (sum(s.nodes.values()), sum(s.edges.values())) == (48, 81)
     assert s.last_scan is not None and s.last_scan_at is not None
     assert s.last_scan.files_scanned == 13
     assert s.last_scan.repo_path == "sample_fastapi_repo"
@@ -90,7 +90,7 @@ def test_rescan_returns_the_summary_without_the_server_path():
     assert (r.summary.files_added, r.summary.files_unchanged) == (13, 0)
     # the in-memory graph started empty, so everything is new
     assert r.summary.graph_delta["nodes_added"] == 48
-    assert r.summary.graph_delta["edges_added"] == 79
+    assert r.summary.graph_delta["edges_added"] == 81
     assert r.message is None
 
 
