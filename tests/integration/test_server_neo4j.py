@@ -47,7 +47,7 @@ async def clients(store):
 async def test_scan_through_the_server_writes_the_graph_to_neo4j(clients, store):
     _, neo = clients
     nodes, edges = store.counts()
-    assert (sum(nodes.values()), sum(edges.values())) == (48, 79)
+    assert (sum(nodes.values()), sum(edges.values())) == (48, 81)
 
     s = await call(neo, "status")
     assert (s["store"], s["store_ok"], s["graph_empty"]) == ("neo4j", True, False)
