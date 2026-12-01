@@ -174,7 +174,13 @@ def assemble(
 
 # wiring
 _FAN_IN_EDGES = frozenset(
-    {EdgeType.CALLS, EdgeType.DEPENDS_ON, EdgeType.QUERIES, EdgeType.MAPS_TO}
+    {
+        EdgeType.CALLS,
+        EdgeType.DEPENDS_ON,
+        EdgeType.QUERIES,
+        EdgeType.MAPS_TO,
+        EdgeType.INHERITS,
+    }
 )
 _FAN_IN_GROUPS = frozenset({Group.FUNCTIONS, Group.CLASSES})
 _COVERABLE = frozenset({Group.FUNCTIONS, Group.CLASSES, Group.ENDPOINTS})
