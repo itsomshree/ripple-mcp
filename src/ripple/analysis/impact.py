@@ -252,7 +252,13 @@ def _dedupe(seeds: list[Seed], exclude: set[str]) -> list[Seed]:
     return [best[k] for k in sorted(best)]
 
 
-SPREAD = (EdgeType.CALLS, EdgeType.DEPENDS_ON, EdgeType.HANDLES, EdgeType.TESTS)
+SPREAD = (
+    EdgeType.CALLS,
+    EdgeType.DEPENDS_ON,
+    EdgeType.HANDLES,
+    EdgeType.TESTS,
+    EdgeType.INHERITS,
+)
 _OWN = {EdgeType.QUERIES, EdgeType.MAPS_TO}
 
 
