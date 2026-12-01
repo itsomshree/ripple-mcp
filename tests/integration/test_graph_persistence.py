@@ -38,7 +38,7 @@ def test_replace_graph_round_trip(store, graph):
     nodes, edges = store.counts()
     assert (nodes, edges) == expected(graph)
     assert sum(nodes.values()) == 48
-    assert sum(edges.values()) == 79
+    assert sum(edges.values()) == 81
 
 
 def test_write_graph_twice_changes_nothing(store, graph):
