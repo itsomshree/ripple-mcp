@@ -17,6 +17,7 @@ U = "app/services/user_service.py::UserService"
 STARTS = [
     f"{U}.get",
     "app/models.py::User",
+    "app/models.py::Base",
     "table: users",
     "app/services/user_service.py",
     "endpoint::GET /users/{user_id}",
