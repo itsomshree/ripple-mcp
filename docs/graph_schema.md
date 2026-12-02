@@ -96,6 +96,21 @@ links to it. The same lookup is used for ORM model references, so a parameter
 named like a model is not mistaken for the model. Function-local imports do not
 shadow: imports are read file-wide.
 
+### Virtual dispatch
+
+A call to a method reached through a receiver class links the method and every
+override of it in the receiver's in-repo subclasses, at any depth: `self.step()`
+inside `Base`, `x.run()` where `x = Base()`, or `limiter()` through `__call__`.
+The receiver is the class the call goes through, not the class that defines the
+method, so `self.step()` in `A` does not reach a sibling `B.step`.
+
+- Explicit class calls (`Base.make()`) name their implementation and are not
+  dispatched. Constructors are not dispatched either.
+- Overrides defined in test files (fakes) are linked only from call sites in
+  test files, so a trace from an endpoint does not list them.
+- The edge means "may run": it over-approximates when the runtime type is
+  narrower than the receiver.
+
 ### Celery tasks
 
 A function decorated with `task` or `shared_task` (`@celery_app.task(name=...)`,
@@ -387,8 +402,7 @@ Impact is only as good as the edges. These changes are missed:
 - Inheritance is followed one way: a change to a base reaches its subclasses,
   but does not seed the subclasses' own methods or tables. Functions that only
   query a subclass model's table, and callers of a method defined only on a
-  subclass, are not added unless something else reaches them. Overrides and
-  `super()` calls are not linked.
+  subclass, are not added unless something else reaches them. `super()` calls are not linked.
 - Type-annotation references (`def f(u: User)`).
 - Functions passed as callbacks, apart from FastAPI `Depends`.
 - Tests that reach code only through pytest fixtures.
