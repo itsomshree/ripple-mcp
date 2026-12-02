@@ -9,6 +9,7 @@ from ripple.graph.resolver import Binding, ModuleResolver
 from ripple.graph.schema import (
     CallRef,
     ClassNode,
+    FileNode,
     FunctionNode,
     ParsedFile,
     SymbolNode,
@@ -27,6 +28,7 @@ _TASK_CALLS = frozenset({"delay", "apply_async"})
 class _Sym:
     file: str
     qual: str
+    recv: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,13 @@ class CallResolver:
         }
         self._instances: dict[tuple[str, str], _Entity] = {}
         self._resolving: set[tuple[str, str]] = set()
+        self._test_files = {
+            path
+            for path, pf in parsed.items()
+            for n in pf.nodes
+            if isinstance(n, FileNode) and n.is_test
+        }
+        self._subs: dict[str, list[str]] | None = None
 
     def resolve(self, path: str, ref: CallRef) -> tuple[list[str], R | None]:
         """Returns (target node ids, None) or ([], reason)"""
@@ -79,7 +88,7 @@ class CallResolver:
             ent = self._resolve_self(path, parts, caller_qual)
         else:
             ent = self._resolve_chain(path, parts, caller_qual)
-        return self._targets(ent)
+        return self._targets(ent, path in self._test_files)
 
     # entry points
     def base_classes(self, path: str, cls_qual: str) -> list[str]:
@@ -121,7 +130,7 @@ class CallResolver:
         member, external = self._lookup_member(path, cls, parts[1], set())
         if member is None:
             return _Fail(R.EXTERNAL if external else R.NOT_FOUND)
-        return _Sym(member.file_path, member.qualname)
+        return _Sym(member.file_path, member.qualname, recv=symbol_id(path, cls))
 
     def _resolve_chain(
         self, path: str, parts: list[str], caller_qual: str | None
@@ -134,7 +143,7 @@ class CallResolver:
             ent = self._step(ent, part, more=i < last)
         return ent
 
-    def _targets(self, ent: _Entity) -> tuple[list[str], R | None]:
+    def _targets(self, ent: _Entity, from_test: bool) -> tuple[list[str], R | None]:
         if isinstance(ent, _Fail):
             return [], ent.reason
         if isinstance(ent, _Mod):
@@ -142,7 +151,8 @@ class CallResolver:
         if isinstance(ent, _Inst):
             call, external = self._lookup_member(ent.file, ent.qual, "__call__", set())
             if call is not None:
-                return [call.id], None
+                recv = symbol_id(ent.file, ent.qual)
+                return self._dispatch(call, recv, from_test), None
             return [], R.EXTERNAL if external else R.NOT_FOUND
         node = self._syms[ent.file][ent.qual]
         ids = [node.id]
@@ -150,6 +160,8 @@ class CallResolver:
             init, _ = self._lookup_member(ent.file, ent.qual, "__init__", set())
             if init is not None and init.id != node.id:
                 ids.append(init.id)
+        elif ent.recv is not None:
+            ids = self._dispatch(node, ent.recv, from_test)
         return ids, None
 
     # name resolution
@@ -199,7 +211,11 @@ class CallResolver:
         if isinstance(ent, _Inst):
             member, external = self._lookup_member(ent.file, ent.qual, part, set())
             if member is not None:
-                return _Sym(member.file_path, member.qualname)
+                return _Sym(
+                    member.file_path,
+                    member.qualname,
+                    recv=symbol_id(ent.file, ent.qual),
+                )
             if external:
                 return _Fail(R.EXTERNAL)
             return _Fail(R.UNKNOWN_RECEIVER if more else R.NOT_FOUND)
@@ -267,6 +283,44 @@ class CallResolver:
         if isinstance(made, _Fail) and made.reason == R.EXTERNAL:
             return made
         return _Fail(R.UNKNOWN_RECEIVER)
+
+    # virtual dispatch
+    def _subclasses(self) -> dict[str, list[str]]:
+        if self._subs is None:
+            subs: dict[str, list[str]] = {}
+            for path, syms in self._syms.items():
+                for node in syms.values():
+                    if not isinstance(node, ClassNode):
+                        continue
+                    for base_id in self.base_classes(path, node.qualname):
+                        if base_id != node.id:
+                            subs.setdefault(base_id, []).append(node.id)
+            self._subs = {k: sorted(v) for k, v in subs.items()}
+        return self._subs
+
+    def _dispatch(self, member: SymbolNode, recv: str, from_test: bool) -> list[str]:
+        if not isinstance(member, FunctionNode):
+            return [member.id]
+        return [member.id, *self._overrides(member, recv, from_test)]
+
+    def _overrides(self, method: FunctionNode, recv: str, from_test: bool) -> list[str]:
+        subs = self._subclasses()
+        out: set[str] = set()
+        seen = {recv}
+        stack = [recv]
+        while stack:
+            for sub in subs.get(stack.pop(), ()):
+                if sub in seen:
+                    continue
+                seen.add(sub)
+                stack.append(sub)
+                path, _, qual = sub.partition("::")
+                if path in self._test_files and not from_test:
+                    continue
+                member = self._syms[path].get(f"{qual}.{method.name}")
+                if isinstance(member, FunctionNode) and member.id != method.id:
+                    out.add(member.id)
+        return sorted(out)
 
     # classes
     def _enclosing_class(self, path: str, caller_qual: str) -> str | None:
