@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Literal
 
-from ripple.graph.schema import InstanceRef, ParsedFile, SymbolNode
+from ripple.graph.schema import ContainerRef, InstanceRef, ParsedFile, SymbolNode
 
 DEFAULT_SOURCE_ROOTS: tuple[str, ...] = ("src", "")
 
@@ -117,6 +117,7 @@ class ModuleResolver:
         self.index = ModuleIndex(parsed, source_roots)
         self.top_level: dict[str, set[str]] = {}
         self.instances: dict[str, dict[str, InstanceRef]] = {}
+        self.containers: dict[str, dict[str, ContainerRef]] = {}
         self.bound: dict[str, frozenset[str]] = {}
         self._from_imports: dict[str, dict[str, tuple[str, str]]] = {}
         self._stars: dict[str, list[str]] = {}
@@ -145,6 +146,8 @@ class ModuleResolver:
             self._stars[path] = stars
             for ref in pf.instances:
                 self.instances.setdefault(ref.scope_id, {})[ref.var] = ref
+            for cref in pf.containers:
+                self.containers.setdefault(cref.scope_id, {})[cref.var] = cref
             for scope_id, names in pf.bound.items():
                 self.bound[scope_id] = frozenset(names)
 

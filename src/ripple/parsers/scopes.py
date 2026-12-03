@@ -30,6 +30,7 @@ def parameter_names(args: ast.arguments) -> list[str]:
 class Assignment:
     value: ast.expr
     line: int
+    annotation: ast.expr | None = None
 
 
 @dataclass
@@ -88,7 +89,9 @@ def collect_bindings(
             and isinstance(node.target, ast.Name)
             and node.value is not None
         ):
-            assigned[node.target.id] = Assignment(node.value, node.lineno)
+            assigned[node.target.id] = Assignment(
+                node.value, node.lineno, node.annotation
+            )
 
     return Bindings(
         names=frozenset(n for n in counts if n not in outer),
