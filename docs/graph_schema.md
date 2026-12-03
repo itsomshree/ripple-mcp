@@ -96,6 +96,31 @@ links to it. The same lookup is used for ORM model references, so a parameter
 named like a model is not mistaken for the model. Function-local imports do not
 shadow: imports are read file-wide.
 
+### Annotated containers
+
+A name bound once with a container annotation gives its elements a type:
+`MODEL_REGISTRY: dict[str, BaseMLModel] = {}`. A local name bound once to a
+lookup on it, `m = REG[k]`, `m = REG.get(k)` or `m = REG.get(k, default)`, is
+then an instance of the element class, and `m.method()` resolves like any other
+instance call, including virtual dispatch to overrides.
+
+- Recognised annotations: `dict`, `Dict`, `Mapping`, `MutableMapping`
+  (element is the value type); `list`, `List`, `Sequence`, `set`, `frozenset`
+  (the item type); `tuple[X, ...]`. `Optional[X]` and `X | None` are unwrapped,
+  also around the whole container.
+- The element must resolve to one in-repo class. A union of classes, `type[X]`
+  values and an external class stay unresolved (`unknown_receiver`, or
+  `external` for an external element type).
+- The container can be imported, aliased, module-qualified or re-exported
+  through an `__init__`, by the same rules as an imported instance. A
+  parameter or local that shadows the container name stops the lookup.
+- `REG.get(...)` is read as a lookup only when `REG` is a known annotated
+  container. Any other `x.get(...)` is resolved as before, so
+  `requests.get(url)` stays `external`.
+- Unannotated containers (`REG = {"a": A()}`), loop variables
+  (`for m in REG.values()`), `self._registry[k]`, and containers returned by a
+  function are not covered.
+
 ### Virtual dispatch
 
 A call to a method reached through a receiver class links the method and every
@@ -685,7 +710,8 @@ Incomplete data never changes the score silently. It appears in
 - Instance binding covers `x = Cls(...)` bound once at module or function
   level. Not covered: `self.x = Cls()`, class-body attributes, conditional
   expressions and tuple unpacking, and names rebound through `nonlocal` in a
-  nested function (the enclosing function does not see the rebinding).
+  nested function (the enclosing function does not see the rebinding).   Annotated 
+  container lookups (`m = REG[k]`) are covered; see "Annotated containers".
 - Lambda parameters do not shadow: the calls in a lambda body belong to the
   enclosing function, so `lambda helper: helper()` can link to a module-level
   `helper`. Comprehension variables count as locals of the enclosing function
@@ -699,7 +725,10 @@ Incomplete data never changes the score silently. It appears in
   calls into the package are `not_found` instead of `external`. No wrong edge
   is created; exclude the directory (`--exclude`, `SCAN_EXCLUDE`) if the
   labels matter.
-
+- A receiver obtained from a function call (`model = get_model(task)`) is
+  `unknown_receiver`, even when the function is annotated `-> BaseMLModel` or
+  only returns a container lookup.
+  
 ### Dependencies
 
 - Not yet covered: router-level and app-level `dependencies=[...]`,
