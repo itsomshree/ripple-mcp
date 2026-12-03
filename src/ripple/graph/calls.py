@@ -9,8 +9,10 @@ from ripple.graph.resolver import Binding, ModuleResolver
 from ripple.graph.schema import (
     CallRef,
     ClassNode,
+    ContainerRef,
     FileNode,
     FunctionNode,
+    InstanceRef,
     ParsedFile,
     SymbolNode,
     file_id,
@@ -267,7 +269,7 @@ class CallResolver:
         self._resolving.add(key)
         try:
             scope_qual = scope_id.partition("::")[2] or None
-            made = self._resolve_chain(path, ref.ctor.split("."), scope_qual)
+            made = self._made_by(path, ref, scope_qual)
         finally:
             self._resolving.discard(key)
 
@@ -283,6 +285,58 @@ class CallResolver:
         if isinstance(made, _Fail) and made.reason == R.EXTERNAL:
             return made
         return _Fail(R.UNKNOWN_RECEIVER)
+
+    def _made_by(self, path: str, ref: InstanceRef, scope_qual: str | None) -> _Entity:
+        parts = ref.ctor.split(".")
+        if ref.via == "item":
+            return self._element(path, parts, scope_qual) or _Fail(R.UNKNOWN_RECEIVER)
+        if len(parts) > 1 and parts[-1] == "get":
+            found = self._element(path, parts[:-1], scope_qual)
+            if found is not None:
+                return found
+        return self._resolve_chain(path, parts, scope_qual)
+
+    def _element(
+        self, path: str, parts: list[str], scope_qual: str | None
+    ) -> _Entity | None:
+        hit = self._container(path, parts, scope_qual)
+        if hit is None:
+            return None
+        home, _, qual = hit.scope_id.partition("::")
+        return self._resolve_chain(home, hit.elem.split("."), qual or None)
+
+    def _container(
+        self, path: str, parts: list[str], scope_qual: str | None
+    ) -> ContainerRef | None:
+        head = parts[0]
+        if len(parts) == 1:
+            syms = self._syms[path]
+            if scope_qual:
+                quals = scope_qual.split(".")
+                for k in range(len(quals), 0, -1):
+                    scope = ".".join(quals[:k])
+                    if isinstance(syms.get(scope), ClassNode):
+                        continue
+                    scope_id = symbol_id(path, scope)
+                    hit = self._mods.containers.get(scope_id, {}).get(head)
+                    if hit is not None:
+                        return hit
+                    if f"{scope}.{head}" in syms or head in self._mods.bound.get(
+                        scope_id, frozenset()
+                    ):
+                        return None
+            hit = self._mods.containers.get(file_id(path), {}).get(head)
+            if hit is not None:
+                return hit
+
+        b = self._mods.imports(path).bindings.get(head)
+        for part in parts[1:]:
+            if b is None or b.kind != "module":
+                return None
+            b = self._mods.resolve_from(b.module, part)
+        if b is None or b.kind != "symbol" or b.file is None or b.name is None:
+            return None
+        return self._mods.containers.get(file_id(b.file), {}).get(b.name)
 
     # virtual dispatch
     def _subclasses(self) -> dict[str, list[str]]:
