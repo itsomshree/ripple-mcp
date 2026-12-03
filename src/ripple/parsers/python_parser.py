@@ -10,6 +10,7 @@ from typing import Literal
 from ripple.graph.schema import (
     CallRef,
     ClassNode,
+    ContainerRef,
     Edge,
     EdgeType,
     FileNode,
@@ -66,6 +67,7 @@ def parse_python_source(
         imports=collector.imports,
         instances=collector.instances,
         bound=collector.bound,
+        containers=collector.containers,
     )
 
 
@@ -94,6 +96,55 @@ def _call_target(value: ast.expr) -> str | None:
     return _dotted_name(value.func) if isinstance(value, ast.Call) else None
 
 
+_MAPPINGS = frozenset(
+    {"dict", "Dict", "Mapping", "MutableMapping", "defaultdict", "OrderDict"}
+)
+_SEQUENCES = frozenset(
+    {"list", "List", "Sequence", "MutableSequence", "set", "Set", "frozenset"}
+)
+_TUPLES = frozenset({"tuple", "Tuple"})
+
+
+def _is_none(expr: ast.expr) -> bool:
+    return isinstance(expr, ast.Constant) and expr.value is None
+
+
+def _unwrap_optional(expr: ast.expr) -> ast.expr:
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.BitOr):
+        rest = [s for s in (expr.left, expr.right) if not _is_none(s)]
+        return _unwrap_optional(rest[0]) if len(rest) == 1 else expr
+    if isinstance(expr, ast.Subscript):
+        head = _dotted_name(expr.value)
+        if head is not None and head.rpartition(".")[2] == "Optional":
+            return _unwrap_optional(expr.slice)
+    return expr
+
+
+def _element_type(annotation: ast.expr) -> str | None:
+    ann = _unwrap_optional(annotation)
+    if not isinstance(ann, ast.Subscript):
+        return None
+    head = _dotted_name(ann.value)
+    if head is None:
+        return None
+    tail = head.rpartition(".")[2]
+    items = list(ann.slice.elts) if isinstance(ann.slice, ast.Tuple) else [ann.slice]
+    is_sequence = tail in _SEQUENCES and len(items) == 1
+    is_tuple = (
+        tail in _TUPLES
+        and len(items) == 2
+        and isinstance(items[1], ast.Constant)
+        and items[1].value is Ellipsis
+    )
+    if tail in _MAPPINGS and len(items) == 2:
+        elem = items[1]
+    elif is_sequence or is_tuple:
+        elem = items[0]
+    else:
+        return None
+    return _dotted_name(_unwrap_optional(elem))
+
+
 @dataclass(frozen=True)
 class _Scope:
     kind: Literal["class", "function"]
@@ -111,6 +162,7 @@ class _Collector(ast.NodeVisitor):
         self.imports: list[ImportRef] = []
         self.instances: list[InstanceRef] = []
         self.bound: dict[str, list[str]] = {}
+        self.containers: list[ContainerRef] = []
         self._scope: list[_Scope] = []
         self._seen: set[str] = set()
 
@@ -145,13 +197,39 @@ class _Collector(ast.NodeVisitor):
             self.bound[scope_id] = sorted(found.names)
         for var in sorted(found.single):
             assignment = found.single[var]
-            ctor = _call_target(assignment.value)
+            value = assignment.value
+            ctor = _call_target(value)
             if ctor is not None:
                 self.instances.append(
                     InstanceRef(
                         scope_id=scope_id, var=var, ctor=ctor, line=assignment.line
                     )
                 )
+            elif isinstance(value, ast.Subscript) and not isinstance(
+                value.slice, ast.Slice
+            ):
+                container = _dotted_name(value.value)
+                if container is not None:
+                    self.instances.append(
+                        InstanceRef(
+                            scope_id=scope_id,
+                            var=var,
+                            ctor=container,
+                            line=assignment.line,
+                            via="item",
+                        )
+                    )
+            if assignment.annotation is not None:
+                elem = _element_type(assignment.annotation)
+                if elem is not None:
+                    self.containers.append(
+                        ContainerRef(
+                            scope_id=scope_id,
+                            var=var,
+                            elem=elem,
+                            line=assignment.line,
+                        )
+                    )
 
     def record_module(self, tree: ast.Module) -> None:
         rebound = [
