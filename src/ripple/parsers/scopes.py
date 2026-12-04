@@ -37,6 +37,7 @@ class Assignment:
 class Bindings:
     names: frozenset[str]
     single: dict[str, Assignment] = field(default_factory=dict)
+    unique: frozenset[str] = frozenset()
 
 
 def collect_bindings(
@@ -100,4 +101,7 @@ def collect_bindings(
             for v, a in assigned.items()
             if counts[v] + imported[v] == 1 and v not in outer
         },
+        unique=frozenset(
+            n for n in counts if counts[n] + imported[n] == 1 and n not in outer
+        ),
     )
