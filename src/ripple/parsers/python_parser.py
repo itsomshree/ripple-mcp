@@ -19,10 +19,11 @@ from ripple.graph.schema import (
     InstanceRef,
     Node,
     ParsedFile,
+    ReturnRef,
     file_id,
     symbol_id,
 )
-from ripple.parsers.scopes import collect_bindings, parameter_names
+from ripple.parsers.scopes import collect_bindings, own_nodes, parameter_names
 
 
 def parse_python_file(abs_path: Path, rel_path: str) -> ParsedFile:
@@ -68,6 +69,7 @@ def parse_python_source(
         instances=collector.instances,
         bound=collector.bound,
         containers=collector.containers,
+        returns=collector.returns,
     )
 
 
@@ -145,6 +147,54 @@ def _element_type(annotation: ast.expr) -> str | None:
     return _dotted_name(_unwrap_optional(elem))
 
 
+def _return_ref(owner_id: str, node: ast.Return) -> ReturnRef | None:
+    value = node.value
+    if value is None or (isinstance(value, ast.Constant) and value.value is None):
+        return None
+    kind, expr = "other", ""
+    if isinstance(value, ast.Name):
+        kind, expr = "name", value.id
+    elif isinstance(value, ast.Call):
+        target = _dotted_name(value.func)
+        if target is not None:
+            kind, expr = "call", target
+    elif isinstance(value, ast.Subscript) and not isinstance(value.slice, ast.Slice):
+        container = _dotted_name(value.value)
+        if container is not None:
+            kind, expr = "item", container
+    return ReturnRef(owner_id=owner_id, kind=kind, expr=expr, line=value.lineno)
+
+
+def _return_facts(owner_id: str, node: ast.FunctionDef) -> list[ReturnRef]:
+    if node.returns is not None:
+        name = _dotted_name(_unwrap_optional(node.returns))
+        return [
+            ReturnRef(
+                owner_id=owner_id,
+                kind="annotation" if name else "other",
+                expr=name or "",
+                line=node.returns.lineno,
+            )
+        ]
+
+    exits = sorted(
+        (
+            n
+            for n in own_nodes(node.body)
+            if isinstance(n, (ast.Return, ast.Yield, ast.YieldFrom))
+        ),
+        key=lambda n: (n.lineno, n.col_offset),
+    )
+    found: dict[tuple[str, str], ReturnRef] = {}
+    for n in exits:
+        if not isinstance(n, ast.Return):
+            return [ReturnRef(owner_id=owner_id, kind="other", line=n.lineno)]
+        ref = _return_ref(owner_id, n)
+        if ref is not None:
+            found.setdefault((ref.kind, ref.expr), ref)
+    return list(found.values())
+
+
 @dataclass(frozen=True)
 class _Scope:
     kind: Literal["class", "function"]
@@ -163,6 +213,7 @@ class _Collector(ast.NodeVisitor):
         self.instances: list[InstanceRef] = []
         self.bound: dict[str, list[str]] = {}
         self.containers: list[ContainerRef] = []
+        self.returns: list[ReturnRef] = []
         self._scope: list[_Scope] = []
         self._seen: set[str] = set()
 
@@ -316,7 +367,8 @@ class _Collector(ast.NodeVisitor):
             )
             self._defined_in(sid)
             self._bind_scope(sid, node.body, parameter_names(node.args))
-
+            if not is_async:
+                self.returns.extend(_return_facts(sid, node))
         self._scope.append(_Scope("function", qualname, sid))
         for stmt in node.body:
             self.visit(stmt)
