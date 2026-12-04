@@ -261,7 +261,7 @@ def test_inherited_external_members_are_external():
     assert unresolved(g)[("app.py::f", "s.model_dump")] == R.EXTERNAL
 
 
-def test_factory_result_is_not_resolved():
+def test_factory_with_an_unresolvable_return_is_not_resolved():
     g = build(
         {
             "app.py": """
@@ -269,7 +269,7 @@ def test_factory_result_is_not_resolved():
                 def run(self): ...
 
             def make():
-                return C()
+                return build_it()
 
             x = make()
 
