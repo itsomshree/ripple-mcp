@@ -12,8 +12,8 @@ from ripple.graph.schema import (
     ContainerRef,
     FileNode,
     FunctionNode,
-    InstanceRef,
     ParsedFile,
+    ReturnRef,
     SymbolNode,
     file_id,
     symbol_id,
@@ -73,6 +73,8 @@ class CallResolver:
         }
         self._instances: dict[tuple[str, str], _Entity] = {}
         self._resolving: set[tuple[str, str]] = set()
+        self._return_types: dict[tuple[str, str], _Entity] = {}
+        self._returning: set[tuple[str, str]] = set()
         self._test_files = {
             path
             for path, pf in parsed.items()
@@ -269,7 +271,7 @@ class CallResolver:
         self._resolving.add(key)
         try:
             scope_qual = scope_id.partition("::")[2] or None
-            made = self._made_by(path, ref, scope_qual)
+            made = self._made_by(path, ref.via, ref.ctor, scope_qual)
         finally:
             self._resolving.discard(key)
 
@@ -281,20 +283,80 @@ class CallResolver:
         if isinstance(made, _Sym):
             if isinstance(self._syms[made.file][made.qual], ClassNode):
                 return _Inst(made.file, made.qual)
-            return _Fail(R.UNKNOWN_RECEIVER)
+            return self._return_type(made)
         if isinstance(made, _Fail) and made.reason == R.EXTERNAL:
             return made
         return _Fail(R.UNKNOWN_RECEIVER)
 
-    def _made_by(self, path: str, ref: InstanceRef, scope_qual: str | None) -> _Entity:
-        parts = ref.ctor.split(".")
-        if ref.via == "item":
+    # function return types
+    def _return_type(self, fn: _Sym) -> _Entity:
+        key = (fn.file, fn.qual)
+        cached = self._return_types.get(key)
+        if cached is not None:
+            return cached
+        if key in self._returning:
+            return _Fail(R.UNKNOWN_RECEIVER)
+
+        self._returning.add(key)
+        try:
+            result = self._infer_return(fn)
+        finally:
+            self._returning.discard(key)
+        self._return_types[key] = result
+        return result
+
+    def _infer_return(self, fn: _Sym) -> _Entity:
+        refs = self._mods.returns.get(symbol_id(fn.file, fn.qual), [])
+        if not refs:
+            return _Fail(R.UNKNOWN_RECEIVER)
+        found = [self._returned(fn, ref) for ref in refs]
+        if len(found) == 1:
+            return found[0]
+        classes = {(e.file, e.qual) for e in found if isinstance(e, _Inst)}
+        if len(classes) == 1 and all(isinstance(e, _Inst) for e in found):
+            return found[0]
+        return _Fail(R.UNKNOWN_RECEIVER)
+
+    def _returned(self, fn: _Sym, ref: ReturnRef) -> _Entity:
+        if ref.kind == "other":
+            return _Fail(R.UNKNOWN_RECEIVER)
+        if ref.kind == "name":
+            ent = self._resolve_head(fn.file, ref.expr, fn.qual, dotted=False)
+            if isinstance(ent, _Inst) or (
+                isinstance(ent, _Fail) and ent.reason == R.EXTERNAL
+            ):
+                return ent
+            return _Fail(R.UNKNOWN_RECEIVER)
+        if ref.kind == "annotation":
+            scope = fn.qual.rpartition(".")[0] or None
+            made = self._resolve_chain(fn.file, ref.expr.split("."), scope)
+        else:
+            made = self._made_by(fn.file, ref.kind, ref.expr, fn.qual)
+        return self._instance_of(made)
+
+    def _made_by(
+        self, path: str, via: str, expr: str, scope_qual: str | None
+    ) -> _Entity:
+        """What the right-hand side of an assignment or a return evaluates to"""
+        parts = expr.split(".")
+        if via == "item":
             return self._element(path, parts, scope_qual) or _Fail(R.UNKNOWN_RECEIVER)
         if len(parts) > 1 and parts[-1] == "get":
             found = self._element(path, parts[:-1], scope_qual)
             if found is not None:
                 return found
-        return self._resolve_chain(path, parts, scope_qual)
+        if parts[0] in ("self", "cls") and scope_qual:
+            ent = self._resolve_self(path, parts, scope_qual)
+        else:
+            ent = self._resolve_chain(path, parts, scope_qual)
+        if (
+            len(parts) > 1
+            and parts[-1] in _TASK_CALLS
+            and isinstance(ent, _Sym)
+            and _is_task(self._syms[ent.file][ent.qual])
+        ):
+            return _Fail(R.UNKNOWN_RECEIVER)  # `.delay()` returns an AsyncResult
+        return ent
 
     def _element(
         self, path: str, parts: list[str], scope_qual: str | None
