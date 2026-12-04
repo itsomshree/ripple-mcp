@@ -216,6 +216,13 @@ class InstanceRef(BaseModel):
     via: Literal["call", "item"] = "call"
 
 
+class ParamRef(BaseModel):
+    scope_id: str
+    var: str
+    expr: str
+    line: int
+
+
 class ContainerRef(BaseModel):
     scope_id: str
     var: str
@@ -233,6 +240,7 @@ class ParsedFile(BaseModel):
     bound: dict[str, list[str]] = Field(default_factory=dict)
     containers: list[ContainerRef] = Field(default_factory=list)
     returns: list[ReturnRef] = Field(default_factory=list)
+    params: list[ParamRef] = Field(default_factory=list)
     error: str | None = None
 
 
