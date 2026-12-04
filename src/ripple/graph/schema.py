@@ -232,6 +232,7 @@ class ParsedFile(BaseModel):
     instances: list[InstanceRef] = Field(default_factory=list)
     bound: dict[str, list[str]] = Field(default_factory=dict)
     containers: list[ContainerRef] = Field(default_factory=list)
+    returns: list[ReturnRef] = Field(default_factory=list)
     error: str | None = None
 
 
@@ -261,6 +262,13 @@ class DependRef(BaseModel):
     owner_id: str
     ctor: str
     target: str
+    line: int
+
+
+class ReturnRef(BaseModel):
+    owner_id: str
+    kind: Literal["annotation", "name", "call", "item", "other"]
+    expr: str = ""
     line: int
 
 
