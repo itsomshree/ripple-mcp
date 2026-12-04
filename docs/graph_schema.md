@@ -82,8 +82,9 @@ Class-body attributes and `self.x = Cls()` are not covered.
 - It works across files through the same import and `__init__` re-export rules
   as any other name.
 - If the constructor is external (`HTTPBearer()`, `FastAPI()`), uses are
-  `external`. If it is an in-repo function or cannot be resolved, uses are
-  `unknown_receiver`. A missing method is `not_found` as the last segment of a
+  `external`. If it is an in-repo function, the function's return type decides (see
+"Function return types"); otherwise it cannot be resolved and uses are
+`unknown_receiver`. A missing method is `not_found` as the last segment of a
   chain, `unknown_receiver` in the middle (`x.attr.run()`), and `external` when
   a base class is external.
 
@@ -120,6 +121,32 @@ instance call, including virtual dispatch to overrides.
 - Unannotated containers (`REG = {"a": A()}`), loop variables
   (`for m in REG.values()`), `self._registry[k]`, and containers returned by a
   function are not covered.
+
+### Function return types
+
+A name bound once to a call of an in-repo function is an instance when the
+function's return type is known: `model = _get_loaded_model(task)`, then
+`model.predict()` resolves like any other instance call, including virtual
+dispatch.
+
+- A declared annotation wins: `-> Base`, `-> Optional[Base]`, `-> Base | None`.
+  It resolves in the scope enclosing the function. Anything else (`-> str`, a
+  union of classes, `-> list[Base]`, `-> None`) is unknown, and an external
+  class gives `external`.
+- Without an annotation, every `return` in the function's own scope is read: a
+  returned name that is a known instance (`return model`), a constructor call
+  (`return Base()`), a container lookup (`return REG[k]`, `REG.get(k)`), or
+  another function's result (`return inner()`, to any depth). `return` and
+  `return None` are ignored.
+- The remaining returns must agree on one class. If they differ, or any return
+  is an expression the parser cannot name (`a.b`, a conditional expression, a
+  parameter), the type is unknown and uses are `unknown_receiver`.
+- Functions resolve through imports, aliases and `__init__` re-exports, and
+  methods through `self.helper()`. Return cycles terminate as unknown.
+- Not covered: async functions (`x = await f()`; a plain `x = f()` is a
+  coroutine), generators, and decorators that change the returned value
+  (`lru_cache` and similar keep the function's type, which is right for most).
+  `task.delay()` is explicitly unknown, since it returns an `AsyncResult`.
 
 ### Virtual dispatch
 
@@ -725,9 +752,10 @@ Incomplete data never changes the score silently. It appears in
   calls into the package are `not_found` instead of `external`. No wrong edge
   is created; exclude the directory (`--exclude`, `SCAN_EXCLUDE`) if the
   labels matter.
-- A receiver obtained from a function call (`model = get_model(task)`) is
-  `unknown_receiver`, even when the function is annotated `-> BaseMLModel` or
-  only returns a container lookup.
+- Return types are not inferred through async functions (`x = await f()`),
+  generators, returned parameters or attributes (`return m`, `return a.b`),
+  or decorators that change the returned value. Functions whose returns
+  disagree stay `unknown_receiver`.
   
 ### Dependencies
 
