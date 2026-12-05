@@ -46,8 +46,8 @@ pytest tests/unit/ml/test_spam_detector.py tests/integration/test_inference_api.
   tests/integration/test_rate_limit_api.py tests/integration/test_webhooks_api.py
 ```
 
-The async endpoint is reached through a Celery task (`task.delay`). With more
-than 20 affected tests, the pytest command lists files instead of test ids.
+With more than 20 affected tests, the pytest command lists files instead of
+test ids.
 
 ## How it works
 
