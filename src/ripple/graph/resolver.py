@@ -9,6 +9,7 @@ from typing import Literal
 from ripple.graph.schema import (
     ContainerRef,
     InstanceRef,
+    ParamRef,
     ParsedFile,
     ReturnRef,
     SymbolNode,
@@ -126,6 +127,7 @@ class ModuleResolver:
         self.containers: dict[str, dict[str, ContainerRef]] = {}
         self.returns: dict[str, list[ReturnRef]] = {}
         self.bound: dict[str, frozenset[str]] = {}
+        self.params: dict[str, dict[str, ParamRef]] = {}
         self._from_imports: dict[str, dict[str, tuple[str, str]]] = {}
         self._stars: dict[str, list[str]] = {}
         self._cache: dict[str, FileImports] = {}
@@ -157,6 +159,8 @@ class ModuleResolver:
                 self.containers.setdefault(cref.scope_id, {})[cref.var] = cref
             for ret in pf.returns:
                 self.returns.setdefault(ret.owner_id, []).append(ret)
+            for pref in pf.params:
+                self.params.setdefault(pref.scope_id, {})[pref.var] = pref
             for scope_id, names in pf.bound.items():
                 self.bound[scope_id] = frozenset(names)
 
