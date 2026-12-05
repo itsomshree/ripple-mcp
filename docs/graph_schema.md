@@ -148,6 +148,37 @@ dispatch.
   (`lru_cache` and similar keep the function's type, which is right for most).
   `task.delay()` is explicitly unknown, since it returns an `AsyncResult`.
 
+### Typed parameters
+
+A parameter annotated with one in-repo class is an instance of that class:
+`def f(view: GraphView)`, then `view.edges()` resolves like any other
+instance call, including virtual dispatch to overrides.
+
+- Recognised annotations: `X`, `m.X`, `Optional[X]`, `X | None`, and string
+  forms (`"X"`, `Optional["X"]`). The annotation is resolved in the scope that
+  encloses the function, through imports, aliases and `__init__` re-exports.
+- A union of classes, `list[X]`, `type[X]`, `Callable` and `None` stay
+  unresolved (`unknown_receiver`). An external class gives `external`. A
+  function named in an annotation is not treated as a factory.
+- `self`, `cls`, `*args` and `**kwargs` are skipped. A parameter that the body
+  rebinds (assignment, loop, `with`, `except`) is not typed. A nested function
+  sees the typed parameters of its enclosing functions, and its own bindings
+  shadow them.
+- Calling a typed parameter (`lim()`) resolves to `__call__` only.
+- A `Protocol` parameter resolves to the protocol's own method. Classes that
+  satisfy it structurally without inheriting from it are not linked.
+- An annotation is a declaration, not a runtime fact. A parameter typed as a
+  base class reaches every override, which over-approximates when the runtime
+  type is narrower.
+- A call through a callable field of a typed parameter (`access.is_empty()`
+  where `is_empty` is a dataclass field holding a function) is reported
+  `not_found`, as for `self.<attr>`: only methods are looked up.  
+
+Measured on unified-ai-api: `CALLS` 283 to 319, `unknown_receiver` 355 to 156,
+`external` 518 to 681. Most of the drop is calls on parameters of third-party
+types, which are now labelled `external`. All 36 new edges start in test code,
+so the main gain is more `TESTS` edges.
+
 ### Virtual dispatch
 
 A call to a method reached through a receiver class links the method and every
@@ -459,7 +490,7 @@ Impact is only as good as the edges. These changes are missed:
 - Functions passed as callbacks, apart from FastAPI `Depends`.
 - Tests that reach code only through pytest fixtures.
 - Router-level and app-level `dependencies=[...]`.
-- Calls through parameters, `self.<attr>` and call results (`unknown_receiver`).
+- Calls through unannotated parameters, self.<attr> and unannotated call results (unknown_receiver)
 
 Class-level table expansion over-approximates on purpose: raw-SQL users of the
 same table and other models on it are included.
@@ -726,14 +757,12 @@ Incomplete data never changes the score silently. It appears in
 
 ### Calls and receivers
 
-- Receiver types are not inferred beyond instance binding. Calls through a
-  parameter (even one annotated with a repo class), `self.<attr>`
-  (`self._store.execute(...)`) and the result of a call are `unknown_receiver`.
-  Measured after instance binding: 760 of the ripple-mcp scan's unresolved
-  calls and 362 of a FastAPI app's. Most are standard-library and third-party
-  methods, which cannot resolve to repo code anyway, and only 142 and 6 start
-  with `self.`. Repo-class calls through typed parameters (`builder.build`,
-  `view.edges`) are the part that annotations could resolve.
+- Receiver types come from instance binding, annotated containers, function
+  return types and annotated parameters. Calls through an unannotated
+  parameter, `self.<attr>` (`self._store.execute(...)`) and the result of an
+  unannotated call stay `unknown_receiver`. Most of what remains is
+  standard-library and third-party code, which cannot resolve to repo code
+  anyway.
 - Instance binding covers `x = Cls(...)` bound once at module or function
   level. Not covered: `self.x = Cls()`, class-body attributes, conditional
   expressions and tuple unpacking, and names rebound through `nonlocal` in a
