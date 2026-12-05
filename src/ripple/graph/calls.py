@@ -75,6 +75,8 @@ class CallResolver:
         self._resolving: set[tuple[str, str]] = set()
         self._return_types: dict[tuple[str, str], _Entity] = {}
         self._returning: set[tuple[str, str]] = set()
+        self._param_types: dict[tuple[str, str], _Entity] = {}
+        self._param_resolving: set[tuple[str, str]] = set()
         self._test_files = {
             path
             for path, pf in parsed.items()
@@ -187,12 +189,18 @@ class CallResolver:
                 inst = self._instance(path, scope_id, name)
                 if inst is not None:
                     return inst
+                param = self._param(path, scope_id, name)
+                if param is not None:
+                    return param
                 if name in self._mods.bound.get(scope_id, frozenset()):
                     return _Fail(R.UNKNOWN_RECEIVER)
 
         inst = self._instance(path, file_id(path), name)
         if inst is not None:
             return inst
+
+        if name in self._mods.top_level[path]:
+            return _Sym(path, name)
 
         if name in self._mods.top_level[path]:
             return _Sym(path, name)
@@ -284,6 +292,37 @@ class CallResolver:
             if isinstance(self._syms[made.file][made.qual], ClassNode):
                 return _Inst(made.file, made.qual)
             return self._return_type(made)
+        if isinstance(made, _Fail) and made.reason == R.EXTERNAL:
+            return made
+        return _Fail(R.UNKNOWN_RECEIVER)
+
+    def _param(self, path: str, scope_id: str, name: str) -> _Entity | None:
+        ref = self._mods.params.get(scope_id, {}).get(name)
+        if ref is None:
+            return None
+        key = (scope_id, name)
+        cached = self._param_types.get(key)
+        if cached is not None:
+            return cached
+        if key in self._param_resolving:
+            return _Fail(R.UNKNOWN_RECEIVER)
+
+        self._param_resolving.add(key)
+        try:
+            enclosing = scope_id.partition("::")[2].rpartition(".")[0] or None
+            made = self._resolve_chain(path, ref.expr.split("."), enclosing)
+        finally:
+            self._param_resolving.discard(key)
+
+        result = self._class_instance(made)
+        self._param_types[key] = result
+        return result
+
+    def _class_instance(self, made: _Entity) -> _Entity:
+        if isinstance(made, _Sym) and isinstance(
+            self._syms[made.file][made.qual], ClassNode
+        ):
+            return _Inst(made.file, made.qual)
         if isinstance(made, _Fail) and made.reason == R.EXTERNAL:
             return made
         return _Fail(R.UNKNOWN_RECEIVER)

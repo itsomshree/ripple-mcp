@@ -18,12 +18,13 @@ from ripple.graph.schema import (
     ImportRef,
     InstanceRef,
     Node,
+    ParamRef,
     ParsedFile,
     ReturnRef,
     file_id,
     symbol_id,
 )
-from ripple.parsers.scopes import collect_bindings, own_nodes, parameter_names
+from ripple.parsers.scopes import Bindings, collect_bindings, own_nodes, parameter_names
 
 
 def parse_python_file(abs_path: Path, rel_path: str) -> ParsedFile:
@@ -70,6 +71,7 @@ def parse_python_source(
         bound=collector.bound,
         containers=collector.containers,
         returns=collector.returns,
+        params=collector.params,
     )
 
 
@@ -147,6 +149,23 @@ def _element_type(annotation: ast.expr) -> str | None:
     return _dotted_name(_unwrap_optional(elem))
 
 
+_SELF_NAMES = frozenset({"self", "cls"})
+
+
+def _forward(expr: ast.expr) -> ast.expr:
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        try:
+            return ast.parse(expr.value, mode="eval").body
+        except (SyntaxError, ValueError, RecursionError):
+            return expr
+    return expr
+
+
+def _annotation_name(annotation: ast.expr) -> str | None:
+    ann = _forward(_unwrap_optional(_forward(annotation)))
+    return _dotted_name(ann)
+
+
 def _return_ref(owner_id: str, node: ast.Return) -> ReturnRef | None:
     value = node.value
     if value is None or (isinstance(value, ast.Constant) and value.value is None):
@@ -214,6 +233,7 @@ class _Collector(ast.NodeVisitor):
         self.bound: dict[str, list[str]] = {}
         self.containers: list[ContainerRef] = []
         self.returns: list[ReturnRef] = []
+        self.params: list[ParamRef] = []
         self._scope: list[_Scope] = []
         self._seen: set[str] = set()
 
@@ -242,7 +262,7 @@ class _Collector(ast.NodeVisitor):
         params: Iterable[str] = (),
         extra: Iterable[str] = (),
         keep_names: bool = True,
-    ) -> None:
+    ) -> Bindings:
         found = collect_bindings(body, params, extra)
         if keep_names and found.names:
             self.bound[scope_id] = sorted(found.names)
@@ -281,6 +301,19 @@ class _Collector(ast.NodeVisitor):
                             line=assignment.line,
                         )
                     )
+        return found
+
+    def _record_params(
+        self, scope_id: str, args: ast.arguments, unique: frozenset[str]
+    ) -> None:
+        for a in (*args.posonlyargs, *args.args, *args.kwonlyargs):
+            if a.annotation is None or a.arg in _SELF_NAMES or a.arg not in unique:
+                continue
+            name = _annotation_name(a.annotation)
+            if name is not None:
+                self.params.append(
+                    ParamRef(scope_id=scope_id, var=a.arg, expr=name, line=a.lineno)
+                )
 
     def record_module(self, tree: ast.Module) -> None:
         rebound = [
@@ -366,7 +399,8 @@ class _Collector(ast.NodeVisitor):
                 )
             )
             self._defined_in(sid)
-            self._bind_scope(sid, node.body, parameter_names(node.args))
+            bindings = self._bind_scope(sid, node.body, parameter_names(node.args))
+            self._record_params(sid, node.args, bindings.unique)
             if not is_async:
                 self.returns.extend(_return_facts(sid, node))
         self._scope.append(_Scope("function", qualname, sid))
