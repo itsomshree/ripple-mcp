@@ -152,8 +152,9 @@ Then add it as a remote MCP server in your client.
 
 `.github/workflows/test.yml` runs on every pull request and every push to
 `main`: `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest -ra`.
-It starts a Neo4j 5 service container so the integration tests run against a
-real database. Run the same three commands locally before pushing.
+It starts a Neo4j 5 service container and sets `RIPPLE_REQUIRED_NEO4J=1`, so an
+unreachable database fails the integration tests instead of skipping them.
+Run the same three commands locally before pushing.
 
 Deployment is not a GitHub workflow. Render deploys `main` itself, after the
 checks pass. No deploy secrets are stored in GitHub. A GitHub ruleset on
