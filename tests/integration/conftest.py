@@ -17,12 +17,17 @@ SAMPLE = Path(__file__).parents[1] / "fixtures" / "sample_fastapi_repo"
 
 @pytest.fixture(scope="module")
 def store():
+    s = None
     try:
         s = GraphStore.from_settings()
         s.verify()
     except (ValidationError, DriverError, Neo4jError, OSError) as exc:
+        if s is not None:
+            s.close()
+        message = f"Neo4j not reachable: {exc}"
         if os.environ.get("RIPPLE_REQUIRED_NEO4J"):
-            pytest.skip(f"Neo4j not reachable: {exc}")
+            pytest.fail(message)
+        pytest.skip(message)
     s.ensure_schema()
     s.clear()
     yield s
