@@ -36,7 +36,8 @@ def test_typed_parameter_resolves_the_method():
 
 
 def test_optional_and_string_annotations_resolve():
-    g = build(mod("""
+    g = build(
+        mod("""
         def a(b: Base | None):
             b.run()
 
@@ -45,13 +46,16 @@ def test_optional_and_string_annotations_resolve():
 
         def d(b: "Base"):
             b.run()
-        """))
+        """)
+    )
     for fn in "acd":
         assert calls_from(g, f"app.py::{fn}") == {RUN}
 
 
 def test_parameter_reaches_overrides_and_inherited_methods():
-    g = build({"app.py": """
+    g = build(
+        {
+            "app.py": """
             class Base:
                 def run(self): ...
                 def save(self): ...
@@ -66,7 +70,9 @@ def test_parameter_reaches_overrides_and_inherited_methods():
 
             def g(b: B):
                 b.save()
-            """})
+            """
+        }
+    )
     assert calls_from(g, "app.py::f") == {RUN, "app.py::A.run"}
     assert calls_from(g, "app.py::g") == {"app.py::Base.save"}
 
@@ -99,33 +105,40 @@ def test_annotation_reexported_through_a_package_init():
 
 
 def test_methods_and_keyword_only_parameters():
-    g = build(mod("""
+    g = build(
+        mod("""
         class C:
             def m(self, b: Base):
                 b.run()
 
             def n(self, *, b: Base):
                 b.run()
-        """))
+        """)
+    )
     assert calls_from(g, "app.py::C.m") == {RUN}
     assert calls_from(g, "app.py::C.n") == {RUN}
 
 
 def test_calling_a_typed_parameter_targets_dunder_call():
-    g = build({"app.py": """
+    g = build(
+        {
+            "app.py": """
             class Limiter:
                 def __init__(self, n): ...
                 def __call__(self): ...
 
             def f(lim: Limiter):
                 lim()
-            """})
+            """
+        }
+    )
     assert calls_from(g, "app.py::f") == {"app.py::Limiter.__call__"}
 
 
 # what must not resolve
 def test_unsupported_annotations_stay_unresolved():
-    g = build(mod("""
+    g = build(
+        mod("""
         class Other:
             def run(self): ...
 
@@ -140,7 +153,8 @@ def test_unsupported_annotations_stay_unresolved():
 
         def d(x):
             x.run()
-        """))
+        """)
+    )
     u = unresolved(g)
     for fn in "abcd":
         assert calls_from(g, f"app.py::{fn}") == set()
@@ -148,22 +162,28 @@ def test_unsupported_annotations_stay_unresolved():
 
 
 def test_external_annotation_is_reported_external():
-    g = build({"app.py": """
+    g = build(
+        {
+            "app.py": """
             from fastapi.security import HTTPBearer
 
             def f(b: HTTPBearer):
                 b.verify()
-            """})
+            """
+        }
+    )
     assert unresolved(g)[("app.py::f", "b.verify")] == R.EXTERNAL
 
 
 def test_a_function_named_in_an_annotation_is_not_a_factory():
-    g = build(mod("""
+    g = build(
+        mod("""
         def make() -> Base: ...
 
         def f(x: make):
             x.run()
-        """))
+        """)
+    )
     assert calls_from(g, "app.py::f") == set()
     assert unresolved(g)[("app.py::f", "x.run")] == R.UNKNOWN_RECEIVER
 
@@ -176,17 +196,21 @@ def test_missing_members_on_a_typed_parameter():
 
 
 def test_a_rebound_parameter_is_not_typed():
-    g = build(mod("""
+    g = build(
+        mod("""
         def f(b: Base, items):
             for b in items:
                 b.run()
-        """))
+        """)
+    )
     assert calls_from(g, "app.py::f") == set()
     assert unresolved(g)[("app.py::f", "b.run")] == R.UNKNOWN_RECEIVER
 
 
 def test_a_protocol_parameter_links_the_protocols_own_stub_only():
-    g = build({"app.py": """
+    g = build(
+        {
+            "app.py": """
             from typing import Protocol
 
             class View(Protocol):
@@ -197,13 +221,17 @@ def test_a_protocol_parameter_links_the_protocols_own_stub_only():
 
             def f(v: View):
                 v.edges()
-            """})
+            """
+        }
+    )
     assert calls_from(g, "app.py::f") == {"app.py::View.edges"}
 
 
 # scoping
 def test_a_typed_parameter_shadows_a_module_instance():
-    g = build({"app.py": """
+    g = build(
+        {
+            "app.py": """
             class A:
                 def run(self): ...
 
@@ -217,33 +245,41 @@ def test_a_typed_parameter_shadows_a_module_instance():
 
             def g():
                 x.run()
-            """})
+            """
+        }
+    )
     assert calls_from(g, "app.py::f") == {"app.py::B.run"}
     assert calls_from(g, "app.py::g") == {"app.py::A.run"}
 
 
 def test_closures_see_the_enclosing_typed_parameter_and_inner_ones_shadow_it():
-    g = build(mod("""
+    g = build(
+        mod("""
         def outer(b: Base):
             def inner():
                 b.run()
 
             def other(b):
                 b.run()
-        """))
+        """)
+    )
     assert calls_from(g, "app.py::outer.inner") == {RUN}
     assert calls_from(g, "app.py::outer.other") == set()
 
 
 def test_the_annotation_resolves_in_the_enclosing_scope():
-    g = build({"app.py": """
+    g = build(
+        {
+            "app.py": """
             def outer():
                 class Local:
                     def run(self): ...
 
                 def inner(x: Local):
                     x.run()
-            """})
+            """
+        }
+    )
     assert calls_from(g, "app.py::outer.inner") == {"app.py::outer.Local.run"}
 
 
