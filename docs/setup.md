@@ -139,14 +139,17 @@ Then add it as a remote MCP server in your client.
 
 **claude.ai custom connector:**
 
-1. Open the connectors settings and choose **Add custom connector**.
-2. Enter a name (for example `ripple`) and the MCP URL
-   `https://<service>.onrender.com/mcp`.
-3. In the authentication options, choose the one that skips sign-in (the
-   server uses a static bearer token, not OAuth). This unlocks the field for
-   a custom authorization value.
-4. Add `Bearer <MCP_AUTH_TOKEN>` as the authorization value.
-5. Save, then ask Claude to call `status`.
+1. Go to **Settings > Plugins > Browse Plugins > Add**, then choose
+   **Add custom connector**.
+2. Enter the server URL `https://<service>.onrender.com/mcp` and choose
+   **Continue**.
+3. Enter a name (for example `ripple`).
+4. For the sign-in method (OAuth, API Key or No sign-in), choose
+   **No sign-in**. The server uses a static bearer token, not OAuth.
+5. Open the other options and choose **Add extra header > Custom header**.
+   Set the header name to `Authorization` and the value to
+   `Bearer <MCP_AUTH_TOKEN>`, then choose **Add**.
+6. Enable the connector in a chat and ask Claude to call `status`.
 
 ## 7. CI
 
